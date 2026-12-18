@@ -9,6 +9,10 @@
 //   ZALO_QR_PATH          (default ./data/qr.png)
 //   ZALO_SELF_LISTEN      (1/true to receive own messages; default off)
 //   ZALO_FORCE_QR         (1/true to ignore saved credentials and re-QR)
+//   ZALO_GROUP_LOG        (1/true to log every group message to disk; default off)
+//   ZALO_GROUP_LOG_THREADS        (csv of group ids to log; empty = every group)
+//   ZALO_GROUP_LOG_RETENTION_DAYS (days of group log kept; default 30)
+//   ZALO_GROUP_LOG_DIR            (default <data dir>/group-log)
 
 import express from "express";
 import fs from "node:fs";
@@ -17,7 +21,8 @@ import { fileURLToPath } from "node:url";
 import { ZaloClient } from "./zaloClient.js";
 import { markdownToZalo } from "./markdownToZalo.js";
 import { ACTION_GROUPS, DEFAULT_GROUPS, ACTION_GROUP } from "./permissions.js";
-import { credentialsPath, qrPath, cliMsgDir } from "./paths.js";
+import { credentialsPath, qrPath, cliMsgDir, groupLogDir } from "./paths.js";
+import { GroupLog } from "./groupLog.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -51,6 +56,21 @@ const client = new ZaloClient({
     return Number.isFinite(n) ? n : 1500;
   })(),
 });
+
+const groupLog = new GroupLog({
+  dir: groupLogDir(),
+  enabled: /^(1|true|yes)$/i.test(process.env.ZALO_GROUP_LOG || ""),
+  threads: (process.env.ZALO_GROUP_LOG_THREADS || "").split(",").map((x) => x.trim()).filter(Boolean),
+  retentionDays: parseInt(process.env.ZALO_GROUP_LOG_RETENTION_DAYS || "30", 10),
+});
+if (groupLog.enabled) {
+  console.log(
+    `[bridge] group log ON → ${groupLog.dir} ` +
+      `(threads=${groupLog.threads.size ? [...groupLog.threads].join(",") : "all"}, keep ${groupLog.retentionDays}d)`,
+  );
+  groupLog.prune();
+  setInterval(() => groupLog.prune(), 6 * 3600_000).unref();
+}
 
 // ── Access control: which zca-js actions are allowed ──────────────────────
 // Groups by danger level: read < send < interact < manage < destructive.
@@ -131,6 +151,9 @@ const ROUTE_ACTION = {
   "POST /group/deputy": "addGroupDeputy",
   "POST /group/leave": "leaveGroup",
   "POST /poll/create": "createPoll",
+  "GET /group-log": "getGroupChatHistory",
+  "GET /group-log/threads": "getGroupChatHistory",
+  "POST /group-log/backfill": "syncMessages",
 };
 
 // ── SSE fan-out ───────────────────────────────────────────────────────────
@@ -156,7 +179,10 @@ function pushEvent(type, payload) {
   }
 }
 
-client.on("message", (msg) => pushEvent("message", msg));
+client.on("message", (msg) => {
+  groupLog.record(msg);
+  pushEvent("message", msg);
+});
 client.on("status", (s) => pushEvent("status", s));
 client.on("session_dead", (d) => pushEvent("session_dead", d));
 client.on("reaction", (r) => pushEvent("reaction", r));
@@ -647,6 +673,69 @@ app.post("/poll/create", async (req, res) => {
     res.json({ success: true, result: await client.createPoll(groupId, question, options, extra) });
   } catch (e) {
     res.status(500).json({ error: String(e && e.message ? e.message : e) });
+  }
+});
+
+// ── Group log (opt-in via ZALO_GROUP_LOG) ────────────────────────────────
+function parseTime(v) {
+  if (v === undefined || v === "") return undefined;
+  const n = Number(v);
+  if (Number.isFinite(n)) return n;
+  const t = Date.parse(String(v));
+  return Number.isNaN(t) ? NaN : t;
+}
+
+app.get("/group-log/threads", (req, res) => {
+  if (!checkAuth(req, res)) return;
+  if (!groupLog.enabled) return res.status(404).json({ error: "group log is off (set ZALO_GROUP_LOG=true)" });
+  res.json({ success: true, threads: groupLog.listThreads() });
+});
+
+// GET /group-log?threadId=..&since=<ms|ISO>&until=<ms|ISO>&limit=200
+app.get("/group-log", (req, res) => {
+  if (!checkAuth(req, res)) return;
+  if (!groupLog.enabled) return res.status(404).json({ error: "group log is off (set ZALO_GROUP_LOG=true)" });
+  const since = parseTime(req.query.since);
+  const until = parseTime(req.query.until);
+  const limit = req.query.limit === undefined ? 200 : parseInt(req.query.limit, 10);
+  if (Number.isNaN(since) || Number.isNaN(until) || !Number.isFinite(limit) || limit < 0) {
+    return res.status(400).json({ error: "since/until must be epoch ms or ISO dates; limit a number >= 0" });
+  }
+  try {
+    const messages = groupLog.read({ threadId: req.query.threadId, since: since ?? 0, until: until ?? Infinity, limit });
+    res.json({ success: true, threadId: String(req.query.threadId), count: messages.length, messages });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+// POST /group-log/backfill { days?: 1-30 (default 7) }
+// Pulls history from the phone with zca-js syncMessages (the phone must be
+// online and confirm the request) and adds the group messages to the log.
+let backfillRunning = false;
+app.post("/group-log/backfill", async (req, res) => {
+  if (!checkAuth(req, res)) return;
+  if (!groupLog.enabled) return res.status(404).json({ error: "group log is off (set ZALO_GROUP_LOG=true)" });
+  if (!requireLogin(res)) return;
+  const days = req.body && req.body.days !== undefined ? Number(req.body.days) : 7;
+  if (!Number.isFinite(days) || days <= 0 || days > 30) {
+    return res.status(400).json({ error: "days must be a number between 1 and 30" });
+  }
+  if (backfillRunning) return res.status(409).json({ error: "a backfill is already running" });
+  backfillRunning = true;
+  const started = Date.now();
+  try {
+    console.log(`[group-log] backfill of ${days} day(s) started: confirm the sync request on the phone`);
+    const { conversations, errors } = await client.callRaw("syncMessages", [
+      { from: Date.now() - days * 86400_000, confirmTimeout: 180_000 },
+    ]);
+    const stats = groupLog.backfill(conversations, client.ownId);
+    console.log(`[group-log] backfill done: ${JSON.stringify(stats)}`);
+    res.json({ success: true, days, ...stats, errors, seconds: Math.round((Date.now() - started) / 1000) });
+  } catch (e) {
+    res.status(502).json({ error: String(e && e.message ? e.message : e) });
+  } finally {
+    backfillRunning = false;
   }
 });
 

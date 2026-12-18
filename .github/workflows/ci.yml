@@ -32,11 +32,15 @@ jobs:
           node --check zaloClient.js
           node --check permissions.js
           node --check paths.js
+          node --check groupLog.js
           node --check login.mjs
           node --check install.mjs
           node --check uninstall.mjs
           node --check bin/cli.mjs
           node --check scripts/postinstall.mjs
+
+      - name: Unit tests
+        run: npm test
 
       - name: CLI smoke test (help + status, no login)
         run: |

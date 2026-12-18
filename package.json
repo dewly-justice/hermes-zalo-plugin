@@ -9,6 +9,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "test": "node --test test/groupLog.test.mjs",
     "login": "node login.mjs",
     "setup": "node install.mjs",
     "uninstall": "node uninstall.mjs",
@@ -23,6 +24,7 @@
     "markdownToZalo.js",
     "permissions.js",
     "paths.js",
+    "groupLog.js",
     "login.mjs",
     "install.mjs",
     "uninstall.mjs",
@@ -56,6 +58,6 @@
     "express": "^4.21.2",
     "qrcode": "^1.5.4",
     "qrcode-terminal": "^0.12.0",
-    "zca-js": "^2.1.2"
+    "zca-js": "^2.4.0"
   }
 }

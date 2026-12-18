@@ -97,6 +97,7 @@ _ACTION_GROUP = {
     "getFriendRequestStatus": "read",
     "getFullAvatar": "read",
     "getGroupBlockedMember": "read",
+    "getCloudMessage": "read",
     "getGroupChatHistory": "read",
     "getGroupInfo": "read",
     "getGroupInviteBoxInfo": "read",
@@ -164,6 +165,7 @@ _ACTION_GROUP = {
     "setMute": "manage",
     "setPinnedConversations": "manage",
     "sharePoll": "interact",
+    "syncMessages": "read",
     "unblockUser": "manage",
     "undo": "interact",
     "undoFriendRequest": "manage",
@@ -1384,6 +1386,65 @@ def is_connected() -> bool:
     """Lightweight check used by `hermes gateway status` (env-only)."""
     return bool(os.getenv("ZALO_PLUGIN_URL"))
 
+# ── Agent tool: read the bridge's group log ───────────────────────────────
+
+ZALO_GROUP_HISTORY_SCHEMA = {
+    "name": "zalo_group_history",
+    "description": (
+        "Read messages the Zalo account received in its groups, including ones "
+        "that did not mention the bot. Needs ZALO_GROUP_LOG=true on the bridge. "
+        "Without thread_id it lists the logged groups; with thread_id it returns "
+        "that group's messages, oldest first."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "thread_id": {"type": "string", "description": "Zalo group id. Omit to list logged groups."},
+            "since_hours": {"type": "number", "description": "Only messages from the last N hours. Default 24."},
+            "limit": {"type": "integer", "description": "Newest N messages to return. Default 200."},
+        },
+    },
+}
+
+
+def _bridge_get(path: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    base = (os.getenv("ZALO_PLUGIN_URL") or "http://127.0.0.1:8787").rstrip("/")
+    query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+    req = urllib.request.Request(f"{base}{path}" + (f"?{query}" if query else ""))
+    token = os.getenv("ZALO_PLUGIN_TOKEN")
+    if token:
+        req.add_header("x-bridge-token", token)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read().decode("utf-8"))
+        except Exception:
+            return {"error": f"bridge returned HTTP {e.code}"}
+    except Exception as e:
+        return {"error": f"bridge unreachable: {e}"}
+
+
+def _handle_zalo_group_history(args: dict, **kw) -> str:
+    thread_id = str(args.get("thread_id") or "").strip()
+    if not thread_id:
+        return json.dumps(_bridge_get("/group-log/threads", {}), ensure_ascii=False)
+    try:
+        since_hours = float(24 if args.get("since_hours") is None else args["since_hours"])
+        limit = int(args.get("limit") or 200)
+    except (TypeError, ValueError):
+        return json.dumps({"error": "since_hours must be a number and limit an integer"})
+    since_ms = int((datetime.now().timestamp() - since_hours * 3600) * 1000)
+    return json.dumps(
+        _bridge_get("/group-log", {"threadId": thread_id, "since": since_ms, "limit": limit}),
+        ensure_ascii=False,
+    )
+
 
 def register(ctx):
     """Plugin entry point: called by the Hermes plugin system."""
@@ -1412,3 +1473,12 @@ def register(ctx):
             "and voice. Messages over ~4000 chars are auto-split."
         ),
     )
+    if hasattr(ctx, "register_tool"):
+        ctx.register_tool(
+            name="zalo_group_history",
+            toolset="zalo",
+            schema=ZALO_GROUP_HISTORY_SCHEMA,
+            handler=_handle_zalo_group_history,
+            check_fn=is_connected,
+            emoji="📜",
+        )

@@ -196,6 +196,41 @@ rate-limit:
 | `ZALO_INFO_CACHE_TTL` | `600` (s) | TTL for cached read-info results. |
 | `ZALO_INFO_MIN_INTERVAL_MS` | `1500` | Minimum ms between read-info calls; exponential backoff (cap 5 min) on rate-limit errors. |
 
+### Group log (read every group message without replying)
+
+`ZALO_GROUP_MODE=mention` keeps the bot quiet in groups, so the messages that
+don't address it never reach the agent. Turn on the group log to keep them on
+disk; the agent reads them with the `zalo_group_history` tool, for example from
+a cron job that summarises the day's questions. Combine it with
+`ZALO_GROUP_MODE=off` for a bot that only listens.
+
+| Var (bridge side) | Default | Meaning |
+|-----|---------|---------|
+| `ZALO_GROUP_LOG` | `false` | `true` logs every group message to `<data dir>/group-log/<groupId>/<YYYY-MM-DD>.jsonl`. |
+| `ZALO_GROUP_LOG_THREADS` | _(all)_ | Comma-separated group ids to log; empty logs every group. |
+| `ZALO_GROUP_LOG_RETENTION_DAYS` | `30` | Day files older than this are deleted (checked at start and every 6 h). |
+| `ZALO_GROUP_LOG_DIR` | `<data dir>/group-log` | Where the log lives. |
+
+Only messages that arrive while the bridge runs are logged, and the bot's own
+messages only when `ZALO_SELF_LISTEN=true`. Tell the group's members before you
+log their messages. The background service doesn't pass your shell's env: add
+the variables to the launchd plist (`EnvironmentVariables`) or the systemd unit
+(`Environment=`).
+
+**Backfill history.** The log starts when the bridge starts, and Zalo's history
+API only returns messages sent after the bridge logged in. To load older group
+messages, ask the phone for them, like Zalo Web's "Sync messages":
+
+```bash
+curl -X POST -H "x-bridge-token: $ZALO_PLUGIN_TOKEN" -H "content-type: application/json" \
+  -d '{"days": 7}' http://127.0.0.1:8787/group-log/backfill
+```
+
+The phone must be online with Zalo open, and you have 3 minutes to confirm the
+"Chrome - Windows" sync request on it. Only group messages are kept, messages
+already in the log are skipped, and synced messages carry no sender name (only
+the sender id). Needs zca-js 2.4.0 or later.
+
 ## 4. HTTP API
 
 - `GET  /health` → `{ ok, loggedIn, sessionDead, sessionDeadReason, ownId, qr, sseClients }`
@@ -220,6 +255,9 @@ rate-limit:
 - `POST /send-voice` → `{ threadId, threadType, voiceUrl }`
 - `POST /typing` → `{ threadId, threadType }`
 - `GET  /chat-info?threadId=..&threadType=user|group`
+- `GET  /group-log/threads` → logged groups with message count and last message time (needs `ZALO_GROUP_LOG=true`)
+- `GET  /group-log?threadId=..&since=..&until=..&limit=200` → one group's logged messages, oldest first; `since`/`until` are epoch ms or ISO dates, `limit` keeps the newest N
+- `POST /group-log/backfill` → `{ days?: 1-30 }` (default 7): sync history from the phone and add its group messages to the log; returns `{ groups, added, skipped, errors }`
 
 Inbound `message` event shape:
 

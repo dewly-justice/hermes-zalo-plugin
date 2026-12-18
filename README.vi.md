@@ -198,6 +198,38 @@ nghi bị rate-limit:
 | `ZALO_INFO_CACHE_TTL` | `600` (giây) | TTL cache cho kết quả đọc info. |
 | `ZALO_INFO_MIN_INTERVAL_MS` | `1500` | Số ms tối thiểu giữa 2 lần gọi info; backoff lũy thừa (tối đa 5 phút) khi gặp lỗi rate-limit. |
 
+### Nhật ký nhóm (đọc mọi tin nhắn nhóm mà không trả lời)
+
+Với `ZALO_GROUP_MODE=mention`, bot im lặng trong nhóm nên những tin không nhắc
+đến bot không bao giờ tới agent. Bật nhật ký nhóm để lưu lại các tin đó; agent
+đọc bằng tool `zalo_group_history`, ví dụ trong một cron job tóm tắt câu hỏi
+trong ngày. Kết hợp với `ZALO_GROUP_MODE=off` nếu chỉ muốn bot nghe.
+
+| Biến (phía bridge) | Mặc định | Ý nghĩa |
+|-----|---------|---------|
+| `ZALO_GROUP_LOG` | `false` | `true` ghi mọi tin nhắn nhóm vào `<data dir>/group-log/<groupId>/<YYYY-MM-DD>.jsonl`. |
+| `ZALO_GROUP_LOG_THREADS` | _(tất cả)_ | Danh sách id nhóm cần ghi, cách nhau bằng dấu phẩy; để trống là ghi mọi nhóm. |
+| `ZALO_GROUP_LOG_RETENTION_DAYS` | `30` | Xoá file ngày cũ hơn số ngày này (kiểm tra lúc khởi động và mỗi 6 giờ). |
+| `ZALO_GROUP_LOG_DIR` | `<data dir>/group-log` | Thư mục lưu nhật ký. |
+
+Chỉ ghi những tin đến khi bridge đang chạy, và tin của chính bot chỉ khi
+`ZALO_SELF_LISTEN=true`. Hãy báo cho thành viên nhóm trước khi ghi lại tin nhắn
+của họ. Service chạy nền không nhận env của shell: thêm các biến vào plist của
+launchd (`EnvironmentVariables`) hoặc unit systemd (`Environment=`).
+
+**Nạp lịch sử cũ.** Nhật ký bắt đầu từ lúc bridge chạy, và API lịch sử của Zalo
+chỉ trả về tin gửi sau lúc bridge đăng nhập. Để nạp tin nhóm cũ hơn, xin điện
+thoại gửi sang, giống nút "Đồng bộ tin nhắn" của Zalo Web:
+
+```bash
+curl -X POST -H "x-bridge-token: $ZALO_PLUGIN_TOKEN" -H "content-type: application/json" \
+  -d '{"days": 7}' http://127.0.0.1:8787/group-log/backfill
+```
+
+Điện thoại phải online và đang mở Zalo, và bạn có 3 phút để xác nhận yêu cầu
+đồng bộ từ "Chrome - Windows". Chỉ giữ tin nhóm, bỏ qua tin đã có trong nhật ký,
+và tin đồng bộ không có tên người gửi (chỉ có id). Cần zca-js 2.4.0 trở lên.
+
 ## 4. HTTP API
 
 - `GET  /health` → `{ ok, loggedIn, sessionDead, sessionDeadReason, ownId, qr, sseClients }`
@@ -222,6 +254,9 @@ nghi bị rate-limit:
 - `POST /send-voice` → `{ threadId, threadType, voiceUrl }`
 - `POST /typing` → `{ threadId, threadType }`
 - `GET  /chat-info?threadId=..&threadType=user|group`
+- `GET  /group-log/threads` → các nhóm đã ghi, kèm số tin và thời điểm tin cuối (cần `ZALO_GROUP_LOG=true`)
+- `GET  /group-log?threadId=..&since=..&until=..&limit=200` → tin nhắn đã ghi của một nhóm, cũ trước mới sau; `since`/`until` là epoch ms hoặc ngày ISO, `limit` giữ N tin mới nhất
+- `POST /group-log/backfill` → `{ days?: 1-30 }` (mặc định 7): đồng bộ lịch sử từ điện thoại và thêm tin nhóm vào nhật ký; trả về `{ groups, added, skipped, errors }`
 
 Cấu trúc sự kiện `message` chiều vào:
 

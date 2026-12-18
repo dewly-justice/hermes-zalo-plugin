@@ -69,3 +69,15 @@ optional_env:
     description: "Custom denylist: comma-separated zca-js method names to always block (highest precedence, beats everything)."
     prompt: "Custom denied actions (comma-separated, optional)"
     password: false
+  - name: ZALO_GROUP_LOG
+    description: "Bridge-side. true logs every group message to disk so the agent can read it with the zalo_group_history tool, including messages that did not mention the bot. Default false."
+    prompt: "Log every group message? (true/false)"
+    password: false
+  - name: ZALO_GROUP_LOG_THREADS
+    description: "Bridge-side. Comma-separated group ids to log. Empty logs every group."
+    prompt: "Group ids to log (comma-separated, blank = all)"
+    password: false
+  - name: ZALO_GROUP_LOG_RETENTION_DAYS
+    description: "Bridge-side. Days of group log to keep. Default 30."
+    prompt: "Group log retention in days (default 30)"
+    password: false
