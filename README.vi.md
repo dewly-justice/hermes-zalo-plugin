@@ -202,8 +202,10 @@ nghi bị rate-limit:
 
 Với `ZALO_GROUP_MODE=mention`, bot im lặng trong nhóm nên những tin không nhắc
 đến bot không bao giờ tới agent. Bật nhật ký nhóm để lưu lại các tin đó; agent
-đọc bằng tool `zalo_group_history`, ví dụ trong một cron job tóm tắt câu hỏi
-trong ngày. Kết hợp với `ZALO_GROUP_MODE=off` nếu chỉ muốn bot nghe.
+có ba tool: `zalo_list_chats` liệt kê các cuộc trò chuyện đã ghi, `zalo_read_chat`
+đọc một cuộc trò chuyện, và `zalo_search` tìm tin theo từ khoá trên mọi cuộc trò
+chuyện (không phân biệt hoa thường và dấu), ví dụ trong một cron job tóm tắt câu
+hỏi trong ngày. Kết hợp với `ZALO_GROUP_MODE=off` nếu chỉ muốn bot nghe.
 
 | Biến (phía bridge) | Mặc định | Ý nghĩa |
 |-----|---------|---------|
@@ -258,7 +260,8 @@ và tin đồng bộ không có tên người gửi (chỉ có id). Cần zca-js
 - `GET  /group-log/threads` → các nhóm đã ghi, kèm số tin và thời điểm tin cuối (cần `ZALO_GROUP_LOG=true`)
 - `GET  /group-log?threadId=..&since=..&until=..&limit=200` → tin nhắn đã ghi của một nhóm, cũ trước mới sau; `since`/`until` là epoch ms hoặc ngày ISO, `limit` giữ N tin mới nhất
 - `POST /group-log/backfill` → `{ days?: 1-30 }` (mặc định 7): đồng bộ lịch sử từ điện thoại và thêm tin nhóm vào nhật ký; trả về `{ conversations, added, skipped, errors }`
-- Hai endpoint đọc kèm tên hiển thị (`name` của cuộc trò chuyện, `threadName`, `senderName`), tra từ Zalo theo lô có giới hạn tốc độ và lưu 7 ngày trong `group-log/names.json`
+- `GET /group-log/search?q=..&threadId=a,b&since&until&limit` → các tin chứa mọi từ trong `q`, không phân biệt hoa thường và dấu, mới nhất trước
+- Các endpoint đọc kèm tên hiển thị (`name` của cuộc trò chuyện, `threadName`, `senderName`), tra từ Zalo theo lô có giới hạn tốc độ và lưu 7 ngày trong `group-log/names.json`
 
 Cấu trúc sự kiện `message` chiều vào:
 

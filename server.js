@@ -158,6 +158,7 @@ const ROUTE_ACTION = {
   "POST /poll/create": "createPoll",
   "GET /group-log": "getGroupChatHistory",
   "GET /group-log/threads": "getGroupChatHistory",
+  "GET /group-log/search": "getGroupChatHistory",
   "POST /group-log/backfill": "syncMessages",
 };
 
@@ -756,6 +757,35 @@ app.get("/group-log", async (req, res) => {
     count: messages.length,
     messages,
   });
+});
+
+// GET /group-log/search?q=..&threadId=a,b&since=<ms|ISO>&until=<ms|ISO>&limit=50
+app.get("/group-log/search", async (req, res) => {
+  if (!checkAuth(req, res)) return;
+  if (!groupLog.enabled) return res.status(404).json({ error: "group log is off (set ZALO_GROUP_LOG=true)" });
+  const since = parseTime(req.query.since);
+  const until = parseTime(req.query.until);
+  const limit = req.query.limit === undefined ? 50 : parseInt(req.query.limit, 10);
+  if (Number.isNaN(since) || Number.isNaN(until) || !Number.isFinite(limit) || limit < 0) {
+    return res.status(400).json({ error: "since/until must be epoch ms or ISO dates; limit a number >= 0" });
+  }
+  const threadIds = String(req.query.threadId || "").split(",").map((x) => x.trim()).filter(Boolean);
+  let messages;
+  try {
+    messages = groupLog.search({ query: req.query.q, threadIds, since: since ?? 0, until: until ?? Infinity, limit });
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  const isUser = (m) => m.threadType === "user";
+  await resolveNames(
+    messages.filter((m) => !isUser(m)).map((m) => m.threadId),
+    [...messages.map((m) => m.senderId), ...messages.filter(isUser).map((m) => m.threadId)].filter(Boolean),
+  );
+  for (const m of messages) {
+    if (!m.senderName) m.senderName = names.get("user", m.senderId);
+    m.threadName = names.get(isUser(m) ? "user" : "group", m.threadId);
+  }
+  res.json({ success: true, query: String(req.query.q), count: messages.length, messages });
 });
 
 // POST /group-log/backfill { days?: 1-30 (default 7) }

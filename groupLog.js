@@ -53,6 +53,16 @@ export function syncedToEntry(threadId, m, ownId = "", threadType = "group") {
   };
 }
 
+/** Lowercase, without Vietnamese accents, so "hop dong" finds "hợp đồng". */
+export function foldText(s) {
+  return String(s || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase();
+}
+
 export class GroupLog {
   constructor({ dir, enabled = false, direct = false, threads = [], retentionDays = 30 }) {
     this.dir = dir;
@@ -176,6 +186,31 @@ export class GroupLog {
     const seen = new Set();
     const unique = out.filter((e) => !e.messageId || (!seen.has(e.messageId) && seen.add(e.messageId)));
     return limit > 0 && unique.length > limit ? unique.slice(-limit) : unique;
+  }
+
+  /**
+   * Messages in the window whose text (or sender name) contains every word of
+   * the query, ignoring case and accents, across all chats or the given ones.
+   * Returns the newest `limit` matches, newest first.
+   */
+  search({ query, threadIds, since = 0, until = Infinity, limit = 50 }) {
+    const words = foldText(query).split(/\s+/).filter(Boolean);
+    if (!words.length) throw new Error("query required");
+    const ids = threadIds && threadIds.length ? threadIds.map(String) : this._threadIds();
+    const hits = [];
+    for (const threadId of ids) {
+      for (const e of this.read({ threadId, since, until, limit: 0 })) {
+        const hay = foldText(`${e.text} ${e.senderName}`);
+        if (words.every((w) => hay.includes(w))) hits.push(e);
+      }
+    }
+    hits.sort((a, b) => b.ts - a.ts);
+    return limit > 0 ? hits.slice(0, limit) : hits;
+  }
+
+  _threadIds() {
+    if (!fs.existsSync(this.dir)) return [];
+    return fs.readdirSync(this.dir).filter((id) => SAFE_ID.test(id));
   }
 
   /** Logged chats with their type, message count and last message time. */

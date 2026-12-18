@@ -70,7 +70,7 @@ optional_env:
     prompt: "Custom denied actions (comma-separated, optional)"
     password: false
   - name: ZALO_GROUP_LOG
-    description: "Bridge-side. true logs every group message to disk so the agent can read it with the zalo_group_history tool, including messages that did not mention the bot. Default false."
+    description: "Bridge-side. true logs every group message to disk so the agent can read it with the zalo_list_chats, zalo_read_chat and zalo_search tools, including messages that did not mention the bot. Default false."
     prompt: "Log every group message? (true/false)"
     password: false
   - name: ZALO_GROUP_LOG_THREADS

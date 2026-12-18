@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { GroupLog, syncedToEntry } from "../groupLog.js";
+import { GroupLog, syncedToEntry, foldText } from "../groupLog.js";
 
 const DAY = 86400_000;
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "group-log-"));
@@ -157,4 +157,18 @@ test("name book keeps names, reports missing and stale ids, and persists", async
   assert.deepEqual(book.missing("user", ["u1"], 5000), ["u1"]);
   book.save();
   assert.equal(new NameBook({ file }).get("user", "u1"), "An");
+});
+
+test("search matches every word, ignoring case and Vietnamese accents", () => {
+  const log = new GroupLog({ dir: tmp(), enabled: true, direct: true });
+  const now = Date.now();
+  log.record(msg({ messageId: "a", text: "Gửi anh HỢP ĐỒNG thuê nhà", ts: now - 3000 }));
+  log.record(msg({ messageId: "b", text: "hợp tác nhé", ts: now - 2000 }));
+  log.record(msg({ messageId: "c", threadType: "user", threadId: "u9", text: "hop dong ky chua", ts: now - 1000 }));
+  assert.equal(foldText("Đồng Ý"), "dong y");
+  assert.deepEqual(log.search({ query: "hợp đồng" }).map((e) => e.messageId), ["c", "a"]);
+  assert.deepEqual(log.search({ query: "hop", threadIds: ["g1"] }).map((e) => e.messageId), ["b", "a"]);
+  assert.deepEqual(log.search({ query: "hop", limit: 1 }).map((e) => e.messageId), ["c"]);
+  assert.deepEqual(log.search({ query: "hop", since: now - 1500 }).map((e) => e.messageId), ["c"]);
+  assert.throws(() => log.search({ query: "  " }), /query required/);
 });

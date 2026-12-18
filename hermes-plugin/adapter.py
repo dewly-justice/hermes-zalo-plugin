@@ -1388,24 +1388,61 @@ def is_connected() -> bool:
 
 # ── Agent tool: read the bridge's group log ───────────────────────────────
 
-ZALO_GROUP_HISTORY_SCHEMA = {
-    "name": "zalo_group_history",
+_ZALO_TIME_NOTE = (
+    " Use the local `time`, `lastTime` and `now` fields for dates, never the epoch `ts` values."
+)
+
+ZALO_LIST_CHATS_SCHEMA = {
+    "name": "zalo_list_chats",
     "description": (
-        "Read messages the Zalo account received in its groups, including ones "
-        "that did not mention the bot, and in 1-1 chats when the bridge logs them "
-        "(ZALO_GROUP_LOG=true, ZALO_GROUP_LOG_DIRECT=true). Without thread_id it "
-        "lists the logged chats with their type, name and lastTime, newest first; "
-        "with thread_id it returns that chat's name and messages (with sender "
-        "names), oldest first. Use the local `time`, `lastTime` and `now` fields "
-        "for dates, not the epoch `ts` values."
+        "List the owner's Zalo chats that the bridge has logged (groups, and 1-1 chats when "
+        "ZALO_GROUP_LOG_DIRECT=true), newest activity first, with chat_id, name, type "
+        "(group or user), message count and lastTime. Use it to find a chat_id for "
+        "zalo_read_chat." + _ZALO_TIME_NOTE
     ),
     "parameters": {
         "type": "object",
         "properties": {
-            "thread_id": {"type": "string", "description": "Zalo group or user id. Omit to list logged chats."},
+            "type": {"type": "string", "enum": ["group", "user"], "description": "Only groups or only 1-1 chats."},
+            "active_hours": {"type": "number", "description": "Only chats with a message in the last N hours."},
+            "limit": {"type": "integer", "description": "Most chats to return. Default 50."},
+        },
+    },
+}
+
+ZALO_READ_CHAT_SCHEMA = {
+    "name": "zalo_read_chat",
+    "description": (
+        "Read the messages of one logged Zalo chat (group or 1-1), oldest first, with "
+        "sender names and the chat name. Get chat_id from zalo_list_chats or zalo_search." + _ZALO_TIME_NOTE
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "chat_id": {"type": "string", "description": "Zalo group id or user id."},
             "since_hours": {"type": "number", "description": "Only messages from the last N hours. Default 24."},
             "limit": {"type": "integer", "description": "Newest N messages to return. Default 200."},
         },
+        "required": ["chat_id"],
+    },
+}
+
+ZALO_SEARCH_SCHEMA = {
+    "name": "zalo_search",
+    "description": (
+        "Search the logged Zalo messages of every chat (or the given ones) for messages "
+        "containing all words of the query, ignoring case and Vietnamese accents. Returns "
+        "matches newest first, each with chat_id, chat name, sender name and time." + _ZALO_TIME_NOTE
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "description": "Words to find, e.g. \"hợp đồng\"."},
+            "since_hours": {"type": "number", "description": "Only messages from the last N hours. Default 168 (7 days)."},
+            "chat_ids": {"type": "array", "items": {"type": "string"}, "description": "Limit the search to these chats."},
+            "limit": {"type": "integer", "description": "Most matches to return. Default 50."},
+        },
+        "required": ["query"],
     },
 }
 
@@ -1452,20 +1489,80 @@ def _with_local_times(result: dict) -> dict:
     return result
 
 
-def _handle_zalo_group_history(args: dict, **kw) -> str:
-    thread_id = str(args.get("thread_id") or "").strip()
-    if not thread_id:
-        return json.dumps(_with_local_times(_bridge_get("/group-log/threads", {})), ensure_ascii=False)
+def _numbers(args: dict, **defaults):
+    out = {}
+    for key, default in defaults.items():
+        value = args.get(key)
+        out[key] = type(default)(default if value is None or value == "" else value)
+    return out
+
+
+def _since_ms(hours: float) -> int:
+    return int((datetime.now().timestamp() - hours * 3600) * 1000)
+
+
+def _chat_view(entry: dict) -> dict:
+    entry["chat_id"] = entry.pop("threadId", "")
+    entry["chat_type"] = entry.pop("threadType", "group")
+    if "threadName" in entry:
+        entry["chat_name"] = entry.pop("threadName")
+    return entry
+
+
+def _handle_zalo_list_chats(args: dict, **kw) -> str:
     try:
-        since_hours = float(24 if args.get("since_hours") is None else args["since_hours"])
-        limit = int(args.get("limit") or 200)
+        n = _numbers(args, active_hours=0.0, limit=50)
+    except (TypeError, ValueError):
+        return json.dumps({"error": "active_hours must be a number and limit an integer"})
+    result = _with_local_times(_bridge_get("/group-log/threads", {}))
+    if result.get("error"):
+        return json.dumps(result, ensure_ascii=False)
+    chats = [_chat_view(t) for t in result.get("threads") or []]
+    if args.get("type") in ("group", "user"):
+        chats = [c for c in chats if c["chat_type"] == args["type"]]
+    if n["active_hours"] > 0:
+        cutoff = _since_ms(n["active_hours"])
+        chats = [c for c in chats if (c.get("lastTs") or 0) >= cutoff]
+    total = len(chats)
+    chats = chats[: max(n["limit"], 0)] if n["limit"] > 0 else chats
+    return json.dumps({"now": result["now"], "total": total, "chats": chats}, ensure_ascii=False)
+
+
+def _handle_zalo_read_chat(args: dict, **kw) -> str:
+    chat_id = str(args.get("chat_id") or "").strip()
+    if not chat_id:
+        return json.dumps({"error": "chat_id is required; find it with zalo_list_chats"})
+    try:
+        n = _numbers(args, since_hours=24.0, limit=200)
     except (TypeError, ValueError):
         return json.dumps({"error": "since_hours must be a number and limit an integer"})
-    since_ms = int((datetime.now().timestamp() - since_hours * 3600) * 1000)
-    return json.dumps(
-        _with_local_times(_bridge_get("/group-log", {"threadId": thread_id, "since": since_ms, "limit": limit})),
-        ensure_ascii=False,
+    result = _with_local_times(
+        _bridge_get("/group-log", {"threadId": chat_id, "since": _since_ms(n["since_hours"]), "limit": n["limit"]})
     )
+    if result.get("error"):
+        return json.dumps(result, ensure_ascii=False)
+    return json.dumps(_chat_view(result), ensure_ascii=False)
+
+
+def _handle_zalo_search(args: dict, **kw) -> str:
+    query = str(args.get("query") or "").strip()
+    if not query:
+        return json.dumps({"error": "query is required"})
+    try:
+        n = _numbers(args, since_hours=168.0, limit=50)
+    except (TypeError, ValueError):
+        return json.dumps({"error": "since_hours must be a number and limit an integer"})
+    chat_ids = args.get("chat_ids") or []
+    if isinstance(chat_ids, str):
+        chat_ids = [chat_ids]
+    params = {"q": query, "since": _since_ms(n["since_hours"]), "limit": n["limit"]}
+    if chat_ids:
+        params["threadId"] = ",".join(str(c).strip() for c in chat_ids if str(c).strip())
+    result = _with_local_times(_bridge_get("/group-log/search", params))
+    if result.get("error"):
+        return json.dumps(result, ensure_ascii=False)
+    result["messages"] = [_chat_view(m) for m in result.get("messages") or []]
+    return json.dumps(result, ensure_ascii=False)
 
 
 def register(ctx):
@@ -1496,11 +1593,16 @@ def register(ctx):
         ),
     )
     if hasattr(ctx, "register_tool"):
-        ctx.register_tool(
-            name="zalo_group_history",
-            toolset="zalo",
-            schema=ZALO_GROUP_HISTORY_SCHEMA,
-            handler=_handle_zalo_group_history,
-            check_fn=is_connected,
-            emoji="📜",
-        )
+        for schema, handler, emoji in (
+            (ZALO_LIST_CHATS_SCHEMA, _handle_zalo_list_chats, "💬"),
+            (ZALO_READ_CHAT_SCHEMA, _handle_zalo_read_chat, "📜"),
+            (ZALO_SEARCH_SCHEMA, _handle_zalo_search, "🔎"),
+        ):
+            ctx.register_tool(
+                name=schema["name"],
+                toolset="zalo",
+                schema=schema,
+                handler=handler,
+                check_fn=is_connected,
+                emoji=emoji,
+            )

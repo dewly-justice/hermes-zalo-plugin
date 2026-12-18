@@ -200,8 +200,10 @@ rate-limit:
 
 `ZALO_GROUP_MODE=mention` keeps the bot quiet in groups, so the messages that
 don't address it never reach the agent. Turn on the group log to keep them on
-disk; the agent reads them with the `zalo_group_history` tool, for example from
-a cron job that summarises the day's questions. Combine it with
+disk. The agent gets three tools: `zalo_list_chats` lists the logged chats,
+`zalo_read_chat` reads one, and `zalo_search` finds messages by words across all
+chats (ignoring case and accents), for example from a cron job that summarises
+the day's questions. Combine it with
 `ZALO_GROUP_MODE=off` for a bot that only listens.
 
 | Var (bridge side) | Default | Meaning |
@@ -259,7 +261,8 @@ the sender id). Needs zca-js 2.4.0 or later.
 - `GET  /group-log/threads` → logged groups with message count and last message time (needs `ZALO_GROUP_LOG=true`)
 - `GET  /group-log?threadId=..&since=..&until=..&limit=200` → one group's logged messages, oldest first; `since`/`until` are epoch ms or ISO dates, `limit` keeps the newest N
 - `POST /group-log/backfill` → `{ days?: 1-30 }` (default 7): sync history from the phone and add its group messages to the log; returns `{ conversations, added, skipped, errors }`
-- Both read endpoints add display names (thread `name`, `threadName`, `senderName`), looked up from Zalo in rate-limited batches and cached for 7 days in `group-log/names.json`
+- `GET /group-log/search?q=..&threadId=a,b&since&until&limit` → messages containing every word of `q`, ignoring case and accents, newest first
+- The read endpoints add display names (thread `name`, `threadName`, `senderName`), looked up from Zalo in rate-limited batches and cached for 7 days in `group-log/names.json`
 
 Inbound `message` event shape:
 
