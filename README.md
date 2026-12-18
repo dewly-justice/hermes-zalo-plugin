@@ -259,6 +259,7 @@ the sender id). Needs zca-js 2.4.0 or later.
 - `GET  /group-log/threads` → logged groups with message count and last message time (needs `ZALO_GROUP_LOG=true`)
 - `GET  /group-log?threadId=..&since=..&until=..&limit=200` → one group's logged messages, oldest first; `since`/`until` are epoch ms or ISO dates, `limit` keeps the newest N
 - `POST /group-log/backfill` → `{ days?: 1-30 }` (default 7): sync history from the phone and add its group messages to the log; returns `{ conversations, added, skipped, errors }`
+- Both read endpoints add display names (thread `name`, `threadName`, `senderName`), looked up from Zalo in rate-limited batches and cached for 7 days in `group-log/names.json`
 
 Inbound `message` event shape:
 

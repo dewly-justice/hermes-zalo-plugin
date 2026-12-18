@@ -25,6 +25,7 @@
     "permissions.js",
     "paths.js",
     "groupLog.js",
+    "nameBook.js",
     "login.mjs",
     "install.mjs",
     "uninstall.mjs",

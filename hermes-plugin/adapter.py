@@ -1394,8 +1394,8 @@ ZALO_GROUP_HISTORY_SCHEMA = {
         "Read messages the Zalo account received in its groups, including ones "
         "that did not mention the bot, and in 1-1 chats when the bridge logs them "
         "(ZALO_GROUP_LOG=true, ZALO_GROUP_LOG_DIRECT=true). Without thread_id it "
-        "lists the logged chats with their type; with thread_id it returns that "
-        "chat's messages, oldest first."
+        "lists the logged chats with their type and name; with thread_id it "
+        "returns that chat's name and messages (with sender names), oldest first."
     ),
     "parameters": {
         "type": "object",

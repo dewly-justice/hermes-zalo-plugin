@@ -258,6 +258,7 @@ và tin đồng bộ không có tên người gửi (chỉ có id). Cần zca-js
 - `GET  /group-log/threads` → các nhóm đã ghi, kèm số tin và thời điểm tin cuối (cần `ZALO_GROUP_LOG=true`)
 - `GET  /group-log?threadId=..&since=..&until=..&limit=200` → tin nhắn đã ghi của một nhóm, cũ trước mới sau; `since`/`until` là epoch ms hoặc ngày ISO, `limit` giữ N tin mới nhất
 - `POST /group-log/backfill` → `{ days?: 1-30 }` (mặc định 7): đồng bộ lịch sử từ điện thoại và thêm tin nhóm vào nhật ký; trả về `{ conversations, added, skipped, errors }`
+- Hai endpoint đọc kèm tên hiển thị (`name` của cuộc trò chuyện, `threadName`, `senderName`), tra từ Zalo theo lô có giới hạn tốc độ và lưu 7 ngày trong `group-log/names.json`
 
 Cấu trúc sự kiện `message` chiều vào:
 

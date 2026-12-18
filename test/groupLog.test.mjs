@@ -145,3 +145,16 @@ test("backfill keeps direct chats when direct is on", () => {
   assert.deepEqual(stats, { conversations: 2, added: 2, skipped: 0 });
   assert.equal(log.read({ threadId: "u5" })[0].threadType, "user");
 });
+
+test("name book keeps names, reports missing and stale ids, and persists", async () => {
+  const { NameBook } = await import("../nameBook.js");
+  const file = path.join(tmp(), "names.json");
+  const book = new NameBook({ file, maxAgeMs: 1000 });
+  book.learn("group", "g1", "Team", 0);
+  book.learn("user", "u1", "An", 0);
+  assert.equal(book.get("group", "g1"), "Team");
+  assert.deepEqual(book.missing("group", ["g1", "g2", "g2"], 500), ["g2"]);
+  assert.deepEqual(book.missing("user", ["u1"], 5000), ["u1"]);
+  book.save();
+  assert.equal(new NameBook({ file }).get("user", "u1"), "An");
+});

@@ -24,6 +24,7 @@ import { markdownToZalo } from "./markdownToZalo.js";
 import { ACTION_GROUPS, DEFAULT_GROUPS, ACTION_GROUP } from "./permissions.js";
 import { credentialsPath, qrPath, cliMsgDir, groupLogDir } from "./paths.js";
 import { GroupLog } from "./groupLog.js";
+import { NameBook } from "./nameBook.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -74,6 +75,7 @@ if (groupLog.enabled) {
   groupLog.prune();
   setInterval(() => groupLog.prune(), 6 * 3600_000).unref();
 }
+const names = new NameBook({ file: path.join(groupLog.dir, "names.json") });
 
 // ── Access control: which zca-js actions are allowed ──────────────────────
 // Groups by danger level: read < send < interact < manage < destructive.
@@ -183,7 +185,7 @@ function pushEvent(type, payload) {
 }
 
 client.on("message", (msg) => {
-  groupLog.record(msg);
+  if (groupLog.record(msg) && msg.senderId && msg.senderName) names.learn("user", msg.senderId, msg.senderName);
   pushEvent("message", msg);
 });
 client.on("status", (s) => pushEvent("status", s));
@@ -688,14 +690,41 @@ function parseTime(v) {
   return Number.isNaN(t) ? NaN : t;
 }
 
-app.get("/group-log/threads", (req, res) => {
+// Fills the name book for these ids from Zalo when logged in; never throws.
+async function resolveNames(groupIds, userIds) {
+  const g = names.missing("group", groupIds);
+  const u = names.missing("user", userIds);
+  if ((g.length || u.length) && client.loggedIn) {
+    try {
+      const found = await client.fetchNames({ groupIds: g, userIds: u });
+      for (const [id, n] of Object.entries(found.groups)) names.learn("group", id, n);
+      for (const [id, n] of Object.entries(found.users)) names.learn("user", id, n);
+    } catch (e) {
+      console.warn(`[group-log] name lookup failed: ${e.message}`);
+    }
+  }
+  try {
+    names.save();
+  } catch (e) {
+    console.warn(`[group-log] could not save names: ${e.message}`);
+  }
+}
+
+const threadKind = (t) => (t.threadType === "user" ? "user" : "group");
+
+app.get("/group-log/threads", async (req, res) => {
   if (!checkAuth(req, res)) return;
   if (!groupLog.enabled) return res.status(404).json({ error: "group log is off (set ZALO_GROUP_LOG=true)" });
-  res.json({ success: true, threads: groupLog.listThreads() });
+  const threads = groupLog.listThreads();
+  await resolveNames(
+    threads.filter((t) => threadKind(t) === "group").map((t) => t.threadId),
+    threads.filter((t) => threadKind(t) === "user").map((t) => t.threadId),
+  );
+  res.json({ success: true, threads: threads.map((t) => ({ ...t, name: names.get(threadKind(t), t.threadId) })) });
 });
 
 // GET /group-log?threadId=..&since=<ms|ISO>&until=<ms|ISO>&limit=200
-app.get("/group-log", (req, res) => {
+app.get("/group-log", async (req, res) => {
   if (!checkAuth(req, res)) return;
   if (!groupLog.enabled) return res.status(404).json({ error: "group log is off (set ZALO_GROUP_LOG=true)" });
   const since = parseTime(req.query.since);
@@ -704,12 +733,29 @@ app.get("/group-log", (req, res) => {
   if (Number.isNaN(since) || Number.isNaN(until) || !Number.isFinite(limit) || limit < 0) {
     return res.status(400).json({ error: "since/until must be epoch ms or ISO dates; limit a number >= 0" });
   }
+  let messages;
   try {
-    const messages = groupLog.read({ threadId: req.query.threadId, since: since ?? 0, until: until ?? Infinity, limit });
-    res.json({ success: true, threadId: String(req.query.threadId), count: messages.length, messages });
+    messages = groupLog.read({ threadId: req.query.threadId, since: since ?? 0, until: until ?? Infinity, limit });
   } catch (e) {
-    res.status(400).json({ error: e.message });
+    return res.status(400).json({ error: e.message });
   }
+  const threadId = String(req.query.threadId);
+  const threadType = messages.length && messages[0].threadType === "user" ? "user" : "group";
+  await resolveNames(
+    threadType === "group" ? [threadId] : [],
+    [...messages.map((m) => m.senderId), ...(threadType === "user" ? [threadId] : [])].filter(Boolean),
+  );
+  for (const m of messages) {
+    if (!m.senderName) m.senderName = names.get("user", m.senderId);
+  }
+  res.json({
+    success: true,
+    threadId,
+    threadType,
+    threadName: names.get(threadType, threadId),
+    count: messages.length,
+    messages,
+  });
 });
 
 // POST /group-log/backfill { days?: 1-30 (default 7) }

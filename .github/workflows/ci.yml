@@ -33,6 +33,7 @@ jobs:
           node --check permissions.js
           node --check paths.js
           node --check groupLog.js
+          node --check nameBook.js
           node --check login.mjs
           node --check install.mjs
           node --check uninstall.mjs

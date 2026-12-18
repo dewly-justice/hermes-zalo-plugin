@@ -1070,6 +1070,57 @@ export class ZaloClient extends EventEmitter {
   }
 
   /**
+   * Display names for group and user ids, fetched in batches through the
+   * rate-limited info cache. Users that are not friends are looked up as group
+   * members. A failed batch is skipped; missing ids are simply left out.
+   */
+  async fetchNames({ groupIds = [], userIds = [] } = {}) {
+    const groups = {};
+    const users = {};
+    const stripVer = (k) => String(k).replace(/_\d+$/, "");
+    const chunks = (ids, n) => {
+      const out = [];
+      for (let i = 0; i < ids.length; i += n) out.push(ids.slice(i, i + n));
+      return out;
+    };
+    for (const slice of chunks(groupIds.map(String), 30)) {
+      try {
+        const info = await this._cachedInfo(`group:batch:${slice.join(",")}`, () => this.api.getGroupInfo(slice));
+        for (const [id, g] of Object.entries((info && info.gridInfoMap) || {})) {
+          if (g && g.name) groups[stripVer(id)] = g.name;
+        }
+      } catch (e) {
+        console.warn(`[zalo] group names failed (${slice.length} ids): ${e.message}`);
+      }
+    }
+    const profileName = (p) => (p && (p.displayName || p.zaloName)) || "";
+    for (const slice of chunks(userIds.map(String), 50)) {
+      try {
+        const info = await this._cachedInfo(`user:batch:${slice.join(",")}`, () => this.api.getUserInfo(slice));
+        for (const [id, p] of Object.entries((info && info.changed_profiles) || {})) {
+          if (profileName(p)) users[stripVer(p.userId || id)] = profileName(p);
+        }
+      } catch (e) {
+        console.warn(`[zalo] user names failed (${slice.length} ids): ${e.message}`);
+      }
+    }
+    const rest = userIds.map(String).filter((id) => !users[id]);
+    for (const slice of chunks(rest, 50)) {
+      try {
+        const info = await this._cachedInfo(`member:batch:${slice.join(",")}`, () =>
+          this.api.getGroupMembersInfo(slice),
+        );
+        for (const [id, p] of Object.entries((info && info.profiles) || {})) {
+          if (profileName(p)) users[stripVer(p.id || id)] = profileName(p);
+        }
+      } catch (e) {
+        console.warn(`[zalo] member names failed (${slice.length} ids): ${e.message}`);
+      }
+    }
+    return { groups, users };
+  }
+
+  /**
    * Friendly contact list for setup: every group (id + name) and every friend
    * (id + name). Used by the Hermes setup wizard so users can pick allowlist
    * entries by name instead of hunting for raw IDs.
