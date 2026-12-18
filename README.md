@@ -203,7 +203,9 @@ don't address it never reach the agent. Turn on the group log to keep them on
 disk. The agent gets three tools: `zalo_list_chats` lists the logged chats,
 `zalo_read_chat` reads one, and `zalo_search` finds messages by words across all
 chats (ignoring case and accents), for example from a cron job that summarises
-the day's questions. Combine it with
+the day's questions. A fourth tool, `zalo_send`, sends a text to a logged chat
+only after the owner approves it with Hermes' approval button; headless runs and
+timeouts count as declined. Combine it with
 `ZALO_GROUP_MODE=off` for a bot that only listens.
 
 | Var (bridge side) | Default | Meaning |
