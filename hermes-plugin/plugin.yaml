@@ -77,6 +77,10 @@ optional_env:
     description: "Bridge-side. Comma-separated group ids to log. Empty logs every group."
     prompt: "Group ids to log (comma-separated, blank = all)"
     password: false
+  - name: ZALO_GROUP_LOG_DIRECT
+    description: "Bridge-side. true logs 1-1 chats too, next to the group log. Default false."
+    prompt: "Log 1-1 chats too? (true/false)"
+    password: false
   - name: ZALO_GROUP_LOG_RETENTION_DAYS
     description: "Bridge-side. Days of group log to keep. Default 30."
     prompt: "Group log retention in days (default 30)"

@@ -109,7 +109,7 @@ test("backfill adds only group messages that are not logged yet", () => {
     { threadId: "g1", type: 1, messages: [synced({ msgId: "s1" }), synced({ msgId: "s2" }), synced({ msgId: "s2" })] },
     { threadId: "u5", type: 0, messages: [synced({ msgId: "d1" })] },
   ]);
-  assert.deepEqual(stats, { groups: 1, added: 1, skipped: 2 });
+  assert.deepEqual(stats, { conversations: 1, added: 1, skipped: 2 });
   assert.deepEqual(log.read({ threadId: "g1" }).map((e) => e.messageId).sort(), ["s1", "s2"]);
   assert.deepEqual(log.listThreads().map((t) => t.threadId), ["g1"]);
 });
@@ -117,7 +117,7 @@ test("backfill adds only group messages that are not logged yet", () => {
 test("backfill respects the thread list", () => {
   const log = new GroupLog({ dir: tmp(), enabled: true, threads: ["g2"] });
   const stats = log.backfill([{ threadId: "g1", type: 1, messages: [synced()] }]);
-  assert.deepEqual(stats, { groups: 0, added: 0, skipped: 0 });
+  assert.deepEqual(stats, { conversations: 0, added: 0, skipped: 0 });
 });
 
 test("read returns one copy of a message logged twice", () => {
@@ -125,4 +125,23 @@ test("read returns one copy of a message logged twice", () => {
   log.record(msg({ messageId: "dup" }));
   log.record(msg({ messageId: "dup" }));
   assert.equal(log.read({ threadId: "g1" }).length, 1);
+});
+
+test("logs direct chats only when direct is on", () => {
+  const off = new GroupLog({ dir: tmp(), enabled: true });
+  assert.equal(off.record(msg({ threadType: "user", threadId: "u9" })), false);
+  const on = new GroupLog({ dir: tmp(), enabled: true, direct: true });
+  assert.equal(on.record(msg({ threadType: "user", threadId: "u9" })), true);
+  assert.equal(on.record(msg({ threadId: "g1" })), true);
+  assert.deepEqual(on.listThreads().map((t) => [t.threadId, t.threadType]).sort(), [["g1", "group"], ["u9", "user"]]);
+});
+
+test("backfill keeps direct chats when direct is on", () => {
+  const log = new GroupLog({ dir: tmp(), enabled: true, direct: true });
+  const stats = log.backfill([
+    { threadId: "g1", type: 1, messages: [synced({ msgId: "a" })] },
+    { threadId: "u5", type: 0, messages: [synced({ msgId: "b" })] },
+  ]);
+  assert.deepEqual(stats, { conversations: 2, added: 2, skipped: 0 });
+  assert.equal(log.read({ threadId: "u5" })[0].threadType, "user");
 });

@@ -11,6 +11,7 @@
 //   ZALO_FORCE_QR         (1/true to ignore saved credentials and re-QR)
 //   ZALO_GROUP_LOG        (1/true to log every group message to disk; default off)
 //   ZALO_GROUP_LOG_THREADS        (csv of group ids to log; empty = every group)
+//   ZALO_GROUP_LOG_DIRECT         (1/true to log 1-1 chats too; default off)
 //   ZALO_GROUP_LOG_RETENTION_DAYS (days of group log kept; default 30)
 //   ZALO_GROUP_LOG_DIR            (default <data dir>/group-log)
 
@@ -60,13 +61,15 @@ const client = new ZaloClient({
 const groupLog = new GroupLog({
   dir: groupLogDir(),
   enabled: /^(1|true|yes)$/i.test(process.env.ZALO_GROUP_LOG || ""),
+  direct: /^(1|true|yes)$/i.test(process.env.ZALO_GROUP_LOG_DIRECT || ""),
   threads: (process.env.ZALO_GROUP_LOG_THREADS || "").split(",").map((x) => x.trim()).filter(Boolean),
   retentionDays: parseInt(process.env.ZALO_GROUP_LOG_RETENTION_DAYS || "30", 10),
 });
 if (groupLog.enabled) {
   console.log(
     `[bridge] group log ON → ${groupLog.dir} ` +
-      `(threads=${groupLog.threads.size ? [...groupLog.threads].join(",") : "all"}, keep ${groupLog.retentionDays}d)`,
+      `(threads=${groupLog.threads.size ? [...groupLog.threads].join(",") : "all"}, ` +
+      `direct chats ${groupLog.direct ? "on" : "off"}, keep ${groupLog.retentionDays}d)`,
   );
   groupLog.prune();
   setInterval(() => groupLog.prune(), 6 * 3600_000).unref();

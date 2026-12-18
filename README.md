@@ -208,6 +208,7 @@ a cron job that summarises the day's questions. Combine it with
 |-----|---------|---------|
 | `ZALO_GROUP_LOG` | `false` | `true` logs every group message to `<data dir>/group-log/<groupId>/<YYYY-MM-DD>.jsonl`. |
 | `ZALO_GROUP_LOG_THREADS` | _(all)_ | Comma-separated group ids to log; empty logs every group. |
+| `ZALO_GROUP_LOG_DIRECT` | `false` | `true` logs 1-1 chats too, in the same layout (`<userId>/<day>.jsonl`). |
 | `ZALO_GROUP_LOG_RETENTION_DAYS` | `30` | Day files older than this are deleted (checked at start and every 6 h). |
 | `ZALO_GROUP_LOG_DIR` | `<data dir>/group-log` | Where the log lives. |
 
@@ -227,8 +228,8 @@ curl -X POST -H "x-bridge-token: $ZALO_PLUGIN_TOKEN" -H "content-type: applicati
 ```
 
 The phone must be online with Zalo open, and you have 3 minutes to confirm the
-"Chrome - Windows" sync request on it. Only group messages are kept, messages
-already in the log are skipped, and synced messages carry no sender name (only
+"Chrome - Windows" sync request on it. Only group messages are kept (and 1-1
+chats with `ZALO_GROUP_LOG_DIRECT=true`), messages already in the log are skipped, and synced messages carry no sender name (only
 the sender id). Needs zca-js 2.4.0 or later.
 
 ## 4. HTTP API
@@ -257,7 +258,7 @@ the sender id). Needs zca-js 2.4.0 or later.
 - `GET  /chat-info?threadId=..&threadType=user|group`
 - `GET  /group-log/threads` → logged groups with message count and last message time (needs `ZALO_GROUP_LOG=true`)
 - `GET  /group-log?threadId=..&since=..&until=..&limit=200` → one group's logged messages, oldest first; `since`/`until` are epoch ms or ISO dates, `limit` keeps the newest N
-- `POST /group-log/backfill` → `{ days?: 1-30 }` (default 7): sync history from the phone and add its group messages to the log; returns `{ groups, added, skipped, errors }`
+- `POST /group-log/backfill` → `{ days?: 1-30 }` (default 7): sync history from the phone and add its group messages to the log; returns `{ conversations, added, skipped, errors }`
 
 Inbound `message` event shape:
 

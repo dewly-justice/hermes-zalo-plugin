@@ -34,12 +34,13 @@ function syncedText(m) {
 }
 
 /** Map one zca-js `syncMessages` message to a log entry. The sync data has no sender names. */
-export function syncedToEntry(threadId, m, ownId = "") {
+export function syncedToEntry(threadId, m, ownId = "", threadType = "group") {
   const meta = m.meta || {};
   return {
     ts: Number(m.ts) || 0,
     messageId: m.msgId && m.msgId !== "0" ? String(m.msgId) : String(m.cliMsgId || ""),
     threadId,
+    threadType,
     senderId: m.uidFrom || "",
     senderName: "",
     text: syncedText(m),
@@ -53,9 +54,10 @@ export function syncedToEntry(threadId, m, ownId = "") {
 }
 
 export class GroupLog {
-  constructor({ dir, enabled = false, threads = [], retentionDays = 30 }) {
+  constructor({ dir, enabled = false, direct = false, threads = [], retentionDays = 30 }) {
     this.dir = dir;
     this.enabled = !!enabled;
+    this.direct = !!direct;
     this.threads = new Set(threads.map(String));
     this.retentionDays = retentionDays > 0 ? retentionDays : 30;
   }
@@ -64,14 +66,19 @@ export class GroupLog {
     return this.enabled && SAFE_ID.test(threadId) && (!this.threads.size || this.threads.has(threadId));
   }
 
+  _logsType(threadType) {
+    return threadType === "group" || (this.direct && threadType === "user");
+  }
+
   record(msg) {
-    if (!msg || msg.threadType !== "group") return false;
+    if (!msg || !this._logsType(msg.threadType)) return false;
     const threadId = String(msg.threadId || "");
     if (!this.accepts(threadId)) return false;
     return this._append({
       ts: Number(msg.ts) || Date.now(),
       messageId: msg.messageId || "",
       threadId,
+      threadType: msg.threadType,
       senderId: msg.senderId || "",
       senderName: msg.senderName || "",
       text: msg.text || "",
@@ -84,18 +91,20 @@ export class GroupLog {
   }
 
   /**
-   * Add the group messages of a zca-js `syncMessages` result, skipping ones
-   * already logged. Returns { groups, added, skipped }.
+   * Add the messages of a zca-js `syncMessages` result that this log keeps
+   * (groups, plus direct chats when `direct` is on), skipping ones already
+   * logged. Returns { conversations, added, skipped }.
    */
   backfill(conversations, ownId = "") {
-    const stats = { groups: 0, added: 0, skipped: 0 };
+    const stats = { conversations: 0, added: 0, skipped: 0 };
     for (const conv of conversations || []) {
       const threadId = String(conv.threadId || "");
-      if (conv.type !== GROUP_THREAD_TYPE || !this.accepts(threadId)) continue;
-      stats.groups++;
+      const threadType = conv.type === GROUP_THREAD_TYPE ? "group" : "user";
+      if (!this._logsType(threadType) || !this.accepts(threadId)) continue;
+      stats.conversations++;
       const known = this._messageIds(threadId);
       for (const m of conv.messages || []) {
-        const entry = syncedToEntry(threadId, m, ownId);
+        const entry = syncedToEntry(threadId, m, ownId, threadType);
         if (!entry.messageId || known.has(entry.messageId)) {
           stats.skipped++;
           continue;
@@ -169,7 +178,7 @@ export class GroupLog {
     return limit > 0 && unique.length > limit ? unique.slice(-limit) : unique;
   }
 
-  /** Logged groups with their message count and last message time. */
+  /** Logged chats with their type, message count and last message time. */
   listThreads() {
     if (!fs.existsSync(this.dir)) return [];
     const result = [];
@@ -179,18 +188,21 @@ export class GroupLog {
       if (!files.length) continue;
       let count = 0;
       let lastTs = 0;
+      let threadType = "group";
       for (const { file } of files) {
         for (const line of fs.readFileSync(file, "utf-8").split("\n")) {
           if (!line.trim()) continue;
           count++;
           try {
-            lastTs = Math.max(lastTs, JSON.parse(line).ts || 0);
+            const e = JSON.parse(line);
+            lastTs = Math.max(lastTs, e.ts || 0);
+            if (e.threadType) threadType = e.threadType;
           } catch {
             /* skip */
           }
         }
       }
-      result.push({ threadId, messages: count, firstDay: files[0].day, lastTs });
+      result.push({ threadId, threadType, messages: count, firstDay: files[0].day, lastTs });
     }
     return result.sort((a, b) => b.lastTs - a.lastTs);
   }

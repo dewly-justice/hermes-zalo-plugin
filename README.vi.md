@@ -209,6 +209,7 @@ trong ngày. Kết hợp với `ZALO_GROUP_MODE=off` nếu chỉ muốn bot nghe
 |-----|---------|---------|
 | `ZALO_GROUP_LOG` | `false` | `true` ghi mọi tin nhắn nhóm vào `<data dir>/group-log/<groupId>/<YYYY-MM-DD>.jsonl`. |
 | `ZALO_GROUP_LOG_THREADS` | _(tất cả)_ | Danh sách id nhóm cần ghi, cách nhau bằng dấu phẩy; để trống là ghi mọi nhóm. |
+| `ZALO_GROUP_LOG_DIRECT` | `false` | `true` ghi cả chat 1-1, cùng cấu trúc thư mục (`<userId>/<ngày>.jsonl`). |
 | `ZALO_GROUP_LOG_RETENTION_DAYS` | `30` | Xoá file ngày cũ hơn số ngày này (kiểm tra lúc khởi động và mỗi 6 giờ). |
 | `ZALO_GROUP_LOG_DIR` | `<data dir>/group-log` | Thư mục lưu nhật ký. |
 
@@ -227,7 +228,7 @@ curl -X POST -H "x-bridge-token: $ZALO_PLUGIN_TOKEN" -H "content-type: applicati
 ```
 
 Điện thoại phải online và đang mở Zalo, và bạn có 3 phút để xác nhận yêu cầu
-đồng bộ từ "Chrome - Windows". Chỉ giữ tin nhóm, bỏ qua tin đã có trong nhật ký,
+đồng bộ từ "Chrome - Windows". Chỉ giữ tin nhóm (và chat 1-1 khi `ZALO_GROUP_LOG_DIRECT=true`), bỏ qua tin đã có trong nhật ký,
 và tin đồng bộ không có tên người gửi (chỉ có id). Cần zca-js 2.4.0 trở lên.
 
 ## 4. HTTP API
@@ -256,7 +257,7 @@ và tin đồng bộ không có tên người gửi (chỉ có id). Cần zca-js
 - `GET  /chat-info?threadId=..&threadType=user|group`
 - `GET  /group-log/threads` → các nhóm đã ghi, kèm số tin và thời điểm tin cuối (cần `ZALO_GROUP_LOG=true`)
 - `GET  /group-log?threadId=..&since=..&until=..&limit=200` → tin nhắn đã ghi của một nhóm, cũ trước mới sau; `since`/`until` là epoch ms hoặc ngày ISO, `limit` giữ N tin mới nhất
-- `POST /group-log/backfill` → `{ days?: 1-30 }` (mặc định 7): đồng bộ lịch sử từ điện thoại và thêm tin nhóm vào nhật ký; trả về `{ groups, added, skipped, errors }`
+- `POST /group-log/backfill` → `{ days?: 1-30 }` (mặc định 7): đồng bộ lịch sử từ điện thoại và thêm tin nhóm vào nhật ký; trả về `{ conversations, added, skipped, errors }`
 
 Cấu trúc sự kiện `message` chiều vào:
 
