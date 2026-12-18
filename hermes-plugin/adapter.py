@@ -1394,8 +1394,10 @@ ZALO_GROUP_HISTORY_SCHEMA = {
         "Read messages the Zalo account received in its groups, including ones "
         "that did not mention the bot, and in 1-1 chats when the bridge logs them "
         "(ZALO_GROUP_LOG=true, ZALO_GROUP_LOG_DIRECT=true). Without thread_id it "
-        "lists the logged chats with their type and name; with thread_id it "
-        "returns that chat's name and messages (with sender names), oldest first."
+        "lists the logged chats with their type, name and lastTime, newest first; "
+        "with thread_id it returns that chat's name and messages (with sender "
+        "names), oldest first. Use the local `time`, `lastTime` and `now` fields "
+        "for dates, not the epoch `ts` values."
     ),
     "parameters": {
         "type": "object",
@@ -1431,10 +1433,29 @@ def _bridge_get(path: str, params: Dict[str, Any]) -> Dict[str, Any]:
         return {"error": f"bridge unreachable: {e}"}
 
 
+def _local_time(ts) -> str:
+    try:
+        return datetime.fromtimestamp(float(ts) / 1000).astimezone().isoformat(timespec="minutes")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
+
+
+def _with_local_times(result: dict) -> dict:
+    """Add readable local times so the model never converts epoch ms itself."""
+    if not isinstance(result, dict) or result.get("error"):
+        return result
+    for t in result.get("threads") or []:
+        t["lastTime"] = _local_time(t.get("lastTs"))
+    for m in result.get("messages") or []:
+        m["time"] = _local_time(m.get("ts"))
+    result["now"] = datetime.now().astimezone().isoformat(timespec="minutes")
+    return result
+
+
 def _handle_zalo_group_history(args: dict, **kw) -> str:
     thread_id = str(args.get("thread_id") or "").strip()
     if not thread_id:
-        return json.dumps(_bridge_get("/group-log/threads", {}), ensure_ascii=False)
+        return json.dumps(_with_local_times(_bridge_get("/group-log/threads", {})), ensure_ascii=False)
     try:
         since_hours = float(24 if args.get("since_hours") is None else args["since_hours"])
         limit = int(args.get("limit") or 200)
@@ -1442,7 +1463,7 @@ def _handle_zalo_group_history(args: dict, **kw) -> str:
         return json.dumps({"error": "since_hours must be a number and limit an integer"})
     since_ms = int((datetime.now().timestamp() - since_hours * 3600) * 1000)
     return json.dumps(
-        _bridge_get("/group-log", {"threadId": thread_id, "since": since_ms, "limit": limit}),
+        _with_local_times(_bridge_get("/group-log", {"threadId": thread_id, "since": since_ms, "limit": limit})),
         ensure_ascii=False,
     )
 
