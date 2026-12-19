@@ -12,7 +12,7 @@
 //   ZALO_GROUP_LOG        (1/true to log every group message to disk; default off)
 //   ZALO_GROUP_LOG_THREADS        (csv of group ids to log; empty = every group)
 //   ZALO_GROUP_LOG_DIRECT         (1/true to log 1-1 chats too; default off)
-//   ZALO_GROUP_LOG_RETENTION_DAYS (days of group log kept; default 30)
+//   ZALO_GROUP_LOG_RETENTION_DAYS (days of group log kept; default 30, 0 = forever)
 //   ZALO_GROUP_LOG_DIR            (default <data dir>/group-log)
 
 import express from "express";
@@ -788,7 +788,7 @@ app.get("/group-log/search", async (req, res) => {
   res.json({ success: true, query: String(req.query.q), count: messages.length, messages });
 });
 
-// POST /group-log/backfill { days?: 1-30 (default 7) }
+// POST /group-log/backfill { days?: number | "all" (default 7) }
 // Pulls history from the phone with zca-js syncMessages (the phone must be
 // online and confirm the request) and adds the group messages to the log.
 let backfillRunning = false;
@@ -796,17 +796,19 @@ app.post("/group-log/backfill", async (req, res) => {
   if (!checkAuth(req, res)) return;
   if (!groupLog.enabled) return res.status(404).json({ error: "group log is off (set ZALO_GROUP_LOG=true)" });
   if (!requireLogin(res)) return;
-  const days = req.body && req.body.days !== undefined ? Number(req.body.days) : 7;
-  if (!Number.isFinite(days) || days <= 0 || days > 30) {
-    return res.status(400).json({ error: "days must be a number between 1 and 30" });
+  const raw = req.body && req.body.days !== undefined ? req.body.days : 7;
+  const days = raw === "all" ? "all" : Number(raw);
+  if (days !== "all" && (!Number.isFinite(days) || days <= 0)) {
+    return res.status(400).json({ error: 'days must be a positive number or "all"' });
   }
   if (backfillRunning) return res.status(409).json({ error: "a backfill is already running" });
   backfillRunning = true;
   const started = Date.now();
   try {
     console.log(`[group-log] backfill of ${days} day(s) started: confirm the sync request on the phone`);
+    const from = days === "all" ? 0 : Date.now() - days * 86400_000;
     const { conversations, errors } = await client.callRaw("syncMessages", [
-      { from: Date.now() - days * 86400_000, confirmTimeout: 180_000 },
+      { from, confirmTimeout: 180_000 },
     ]);
     const stats = groupLog.backfill(conversations, client.ownId);
     console.log(`[group-log] backfill done: ${JSON.stringify(stats)}`);

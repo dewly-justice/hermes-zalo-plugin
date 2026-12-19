@@ -213,7 +213,7 @@ timeouts count as declined. Combine it with
 | `ZALO_GROUP_LOG` | `false` | `true` logs every group message to `<data dir>/group-log/<groupId>/<YYYY-MM-DD>.jsonl`. |
 | `ZALO_GROUP_LOG_THREADS` | _(all)_ | Comma-separated group ids to log; empty logs every group. |
 | `ZALO_GROUP_LOG_DIRECT` | `false` | `true` logs 1-1 chats too, in the same layout (`<userId>/<day>.jsonl`). |
-| `ZALO_GROUP_LOG_RETENTION_DAYS` | `30` | Day files older than this are deleted (checked at start and every 6 h). |
+| `ZALO_GROUP_LOG_RETENTION_DAYS` | `30` | Day files older than this are deleted (checked at start and every 6 h). `0` keeps everything. |
 | `ZALO_GROUP_LOG_DIR` | `<data dir>/group-log` | Where the log lives. |
 
 Only messages that arrive while the bridge runs are logged, and the bot's own
@@ -262,7 +262,7 @@ the sender id). Needs zca-js 2.4.0 or later.
 - `GET  /chat-info?threadId=..&threadType=user|group`
 - `GET  /group-log/threads` → logged groups with message count and last message time (needs `ZALO_GROUP_LOG=true`)
 - `GET  /group-log?threadId=..&since=..&until=..&limit=200` → one group's logged messages, oldest first; `since`/`until` are epoch ms or ISO dates, `limit` keeps the newest N
-- `POST /group-log/backfill` → `{ days?: 1-30 }` (default 7): sync history from the phone and add its group messages to the log; returns `{ conversations, added, skipped, errors }`
+- `POST /group-log/backfill` → `{ days?: number | "all" }` (default 7): sync history from the phone and add its group messages to the log; returns `{ conversations, added, skipped, errors }`
 - `GET /group-log/search?q=..&threadId=a,b&since&until&limit` → messages containing every word of `q`, ignoring case and accents, newest first
 - The read endpoints add display names (thread `name`, `threadName`, `senderName`), looked up from Zalo in rate-limited batches and cached for 7 days in `group-log/names.json`
 

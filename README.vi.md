@@ -214,7 +214,7 @@ giờ chờ đều tính là từ chối. Kết hợp với `ZALO_GROUP_MODE=off
 | `ZALO_GROUP_LOG` | `false` | `true` ghi mọi tin nhắn nhóm vào `<data dir>/group-log/<groupId>/<YYYY-MM-DD>.jsonl`. |
 | `ZALO_GROUP_LOG_THREADS` | _(tất cả)_ | Danh sách id nhóm cần ghi, cách nhau bằng dấu phẩy; để trống là ghi mọi nhóm. |
 | `ZALO_GROUP_LOG_DIRECT` | `false` | `true` ghi cả chat 1-1, cùng cấu trúc thư mục (`<userId>/<ngày>.jsonl`). |
-| `ZALO_GROUP_LOG_RETENTION_DAYS` | `30` | Xoá file ngày cũ hơn số ngày này (kiểm tra lúc khởi động và mỗi 6 giờ). |
+| `ZALO_GROUP_LOG_RETENTION_DAYS` | `30` | Xoá file ngày cũ hơn số ngày này (kiểm tra lúc khởi động và mỗi 6 giờ). `0` = giữ vĩnh viễn. |
 | `ZALO_GROUP_LOG_DIR` | `<data dir>/group-log` | Thư mục lưu nhật ký. |
 
 Chỉ ghi những tin đến khi bridge đang chạy, và tin của chính bot chỉ khi
@@ -261,7 +261,7 @@ và tin đồng bộ không có tên người gửi (chỉ có id). Cần zca-js
 - `GET  /chat-info?threadId=..&threadType=user|group`
 - `GET  /group-log/threads` → các nhóm đã ghi, kèm số tin và thời điểm tin cuối (cần `ZALO_GROUP_LOG=true`)
 - `GET  /group-log?threadId=..&since=..&until=..&limit=200` → tin nhắn đã ghi của một nhóm, cũ trước mới sau; `since`/`until` là epoch ms hoặc ngày ISO, `limit` giữ N tin mới nhất
-- `POST /group-log/backfill` → `{ days?: 1-30 }` (mặc định 7): đồng bộ lịch sử từ điện thoại và thêm tin nhóm vào nhật ký; trả về `{ conversations, added, skipped, errors }`
+- `POST /group-log/backfill` → `{ days?: số ngày | "all" }` (mặc định 7): đồng bộ lịch sử từ điện thoại và thêm tin nhóm vào nhật ký; trả về `{ conversations, added, skipped, errors }`
 - `GET /group-log/search?q=..&threadId=a,b&since&until&limit` → các tin chứa mọi từ trong `q`, không phân biệt hoa thường và dấu, mới nhất trước
 - Các endpoint đọc kèm tên hiển thị (`name` của cuộc trò chuyện, `threadName`, `senderName`), tra từ Zalo theo lô có giới hạn tốc độ và lưu 7 ngày trong `group-log/names.json`
 

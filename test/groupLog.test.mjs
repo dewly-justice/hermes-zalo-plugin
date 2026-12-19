@@ -78,6 +78,15 @@ test("prune deletes day files older than the retention window", () => {
   assert.deepEqual(log.read({ threadId: "g1" }).map((e) => e.messageId), ["new"]);
 });
 
+test("retention 0 keeps every day file", () => {
+  const log = new GroupLog({ dir: tmp(), enabled: true, retentionDays: 0 });
+  const now = Date.now();
+  log.record(msg({ messageId: "old", ts: String(now - 400 * DAY) }));
+  log.record(msg({ messageId: "new", ts: String(now) }));
+  assert.equal(log.prune(now), 0);
+  assert.equal(log._dayFiles("g1").length, 2);
+});
+
 const synced = (over = {}) => ({
   msgId: "s1", cliMsgId: "c1", uidFrom: "u1", ts: Date.now(), msgType: 0,
   status: 0, content: "from the phone", meta: { attachs: [], mentions: [] }, ...over,

@@ -6,7 +6,7 @@
 // the bot replying in the group.
 //
 // Layout: <dir>/<threadId>/<YYYY-MM-DD>.jsonl (UTC day of the message), one
-// JSON record per line. Day files older than the retention window are deleted.
+// JSON record per line. Day files older than the retention window are deleted (0 keeps everything).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -69,7 +69,7 @@ export class GroupLog {
     this.enabled = !!enabled;
     this.direct = !!direct;
     this.threads = new Set(threads.map(String));
-    this.retentionDays = retentionDays > 0 ? retentionDays : 30;
+    this.retentionDays = Number.isFinite(retentionDays) && retentionDays >= 0 ? retentionDays : 30;
   }
 
   accepts(threadId) {
@@ -243,6 +243,7 @@ export class GroupLog {
   }
 
   prune(now = Date.now()) {
+    if (this.retentionDays === 0) return 0;
     const cutoff = dayStr(now - this.retentionDays * DAY_MS);
     let removed = 0;
     try {
