@@ -1664,12 +1664,15 @@ def register(ctx):
         ),
     )
     if hasattr(ctx, "register_tool"):
-        for schema, handler, emoji in (
+        tools = [
             (ZALO_LIST_CHATS_SCHEMA, _handle_zalo_list_chats, "💬"),
             (ZALO_READ_CHAT_SCHEMA, _handle_zalo_read_chat, "📜"),
             (ZALO_SEARCH_SCHEMA, _handle_zalo_search, "🔎"),
-            (ZALO_SEND_SCHEMA, _handle_zalo_send, "📤"),
-        ):
+        ]
+        # Sending is opt-in so a reading agent cannot message anyone by default.
+        if _truthy(os.getenv("ZALO_SEND_TOOL")):
+            tools.append((ZALO_SEND_SCHEMA, _handle_zalo_send, "📤"))
+        for schema, handler, emoji in tools:
             ctx.register_tool(
                 name=schema["name"],
                 toolset="zalo",

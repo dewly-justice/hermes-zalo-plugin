@@ -205,8 +205,8 @@ Với `ZALO_GROUP_MODE=mention`, bot im lặng trong nhóm nên những tin khô
 có ba tool: `zalo_list_chats` liệt kê các cuộc trò chuyện đã ghi, `zalo_read_chat`
 đọc một cuộc trò chuyện, và `zalo_search` tìm tin theo từ khoá trên mọi cuộc trò
 chuyện (không phân biệt hoa thường và dấu), ví dụ trong một cron job tóm tắt câu
-hỏi trong ngày. Tool thứ tư, `zalo_send`, chỉ gửi tin tới một cuộc trò chuyện đã
-ghi sau khi chủ tài khoản bấm nút duyệt của Hermes; chạy không người trực hoặc hết
+hỏi trong ngày. Tool thứ tư, `zalo_send`, chỉ có khi gateway chạy với `ZALO_SEND_TOOL=on`. Nó chỉ gửi
+tin tới một cuộc trò chuyện đã ghi sau khi chủ tài khoản bấm nút duyệt của Hermes; chạy không người trực hoặc hết
 giờ chờ đều tính là từ chối. Kết hợp với `ZALO_GROUP_MODE=off` nếu chỉ muốn bot nghe.
 
 | Biến (phía bridge) | Mặc định | Ý nghĩa |
